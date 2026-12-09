@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create your account</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='form.css') }}">
+</head>
+<body>
+
+{#
+  Jinja macro: build the aria-describedby value for a field.
+  It must reference the hint AND, when present, the error - in that order,
+  because a screen reader announces them in the order listed.
+#}
+{% macro described_by(field, has_hint=true) -%}
+  {%- set ids = [] -%}
+  {%- if has_hint %}{% set _ = ids.append(field ~ '-hint') %}{% endif -%}
+  {%- if errors.get(field) %}{% set _ = ids.append(field ~ '-error') %}{% endif -%}
+  {{- ids | join(' ') -}}
+{%- endmacro %}
+
+{% macro error_for(field) -%}
+  {% if errors.get(field) %}
+    {#
+      The error is TEXT, next to the field. Colour is decoration on top of
+      that, never the signal itself - a red border alone is invisible to a
+      screen reader and to anyone who cannot distinguish the colour.
+      The leading "Error:" is part of the text for the same reason.
+    #}
+    <p class="error-text" id="{{ field }}-error">
+      <span aria-hidden="true">&#9888;</span> Error: {{ errors[field] }}
+    </p>
+  {% endif %}
+{%- endmacro %}
+
+<main>
+  <h1>Create your account</h1>
+
+  {% if form_error %}
+    {# role="alert" makes this announced immediately when the page loads. #}
+    <div class="form-error" role="alert">
+      <strong>Submission rejected.</strong> {{ form_error }}
+    </div>
+  {% endif %}
+
+  {% if errors %}
+    {#
+      Error summary. Each entry is a real link to the field's id, so keyboard
+      and screen-reader users can jump straight to the problem. tabindex="-1"
+      lets us programmatically focus the summary itself on load.
+    #}
+    <div class="error-summary" role="alert" tabindex="-1" id="error-summary">
+      <h2>There {{ 'is 1 problem' if errors|length == 1 else 'are ' ~ errors|length ~ ' problems' }} with this form</h2>
+      <ul>
+        {% for field, message in errors.items() %}
+          <li><a href="#{{ field }}">{{ message }}</a></li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <!--
+    PROGRESSIVE ENHANCEMENT NOTE
+    All three steps live inside ONE <form> and are visible by default. The
+    stylesheet only hides inactive steps once <html> has the "js" class,
+    which form.js adds. Two reasons this matters:
+      1. With JavaScript off, the form degrades to a single long page that
+         still submits and still validates natively. Nothing is lost.
+      2. A `required` field inside a display:none element cannot be focused,
+         so the browser silently refuses to submit and reports
+         "An invalid form control is not focusable" to the console with no
+         visible feedback. Hiding steps only when JS is available means the
+         script is also there to move the user to the offending step.
+    novalidate is NOT set: native validation is a feature, not an obstacle.
+  -->
+  <form id="registration" method="post" action="/register"
+        enctype="multipart/form-data" autocomplete="on">
+
+    <!--
+      Hidden field. "Hidden" means hidden from the page, not from the user:
+      it is one click away in DevTools and does not exist as a concept for a
+      curl request. It is HMAC-signed, and the server re-derives the price
+      from its own table regardless. See app.py.
+    -->
+    <input type="hidden" name="plan_payload" value="{{ plan_payload }}">
+    <input type="hidden" name="plan_sig" value="{{ plan_sig }}">
+
+    <ol class="steps" id="step-indicator" aria-hidden="true">
+      <li data-step="1">Identity</li>
+      <li data-step="2">Account</li>
+      <li data-step="3">Preferences</li>
+    </ol>
+
+    <!-- ================= STEP 1 ================= -->
+    <section class="step" data-step="1" aria-labelledby="step1-heading">
+      <h2 id="step1-heading">Step 1 of 3: Your details</h2>
+
+      <div class="field">
+        <!-- A real <label for>. Never a placeholder standing in for a label:
+             a placeholder vanishes the moment you type, is skipped by some
+             screen readers, and fails contrast requirements in most themes. -->
+        <label for="full_name">Full name</label>
+        <p class="hint" id="full_name-hint">As it appears on official documents.</p>
+        <input type="text" id="full_name" name="full_name"
+               value="{{ values.get('full_name', '') }}"
+               required
+               minlength="{{ limits.full_name_min }}"
+               maxlength="{{ limits.full_name_max }}"
+               autocomplete="name"
+               aria-describedby="{{ described_by('full_name') }}"
+               {% if errors.get('full_name') %}aria-invalid="true"{% endif %}>
+        {{ error_for('full_name') }}
+      </div>
+
+      <div class="field">
+        <label for="username">Username</label>
+        <p class="hint" id="username-hint">
+          {{ limits.username_min }}&ndash;{{ limits.username_max }} characters. Letters, numbers and underscores only.
+        </p>
+        <input type="text" id="username" name="username"
+               value="{{ values.get('username', '') }}"
+               required
+               minlength="{{ limits.username_min }}"
+               maxlength="{{ limits.username_max }}"
+               pattern="[A-Za-z0-9_]{{ '{' }}{{ limits.username_min }},{{ limits.username_max }}{{ '}' }}"
+               title="Use {{ limits.username_min }} to {{ limits.username_max }} letters, numbers or underscores. No spaces or punctuation."
+               autocomplete="username"
+               aria-describedby="{{ described_by('username') }}"
+               {% if errors.get('username') %}aria-invalid="true"{% endif %}>
+        {{ error_for('username') }}
+      </div>
+
+      <div class="field">
+        <label for="email">Email address</label>
+        <p class="hint" id="email-hint">We send a verification link here.</p>
+        <input type="email" id="email" name="email"
+               value="{{ values.get('email', '') }}"
+               required
+               maxlength="254"
+               autocomplete="email"
+               inputmode="email"
+               spellcheck="false"
+               aria-describedby="{{ described_by('email') }}"
+               {% if errors.get('email') %}aria-invalid="true"{% endif %}>
+        {{ error_for('email') }}
+      </div>
+
+      <div class="field">
+        <label for="phone">Phone number</label>
+        <p class="hint" id="phone-hint">
+          Digits, spaces, hyphens and brackets. You can start with +. Example: +44 20 7946 0958
+        </p>
+        <!--
+          WHY type="tel" AND NOT type="number"
+          ====================================
+          A phone number is a STRING OF DIGITS, not a quantity. Nothing you do
+          to a phone number arithmetically is meaningful, and type="number"
+          assumes the opposite. Concretely, type="number" would:
+
+            * strip leading zeros - "020 7946 0958" becomes wrong, and a
+              great many national formats begin with 0;
+            * reject "+", spaces, hyphens and parentheses outright, so any
+              internationally formatted number is unenterable;
+            * attach a spinner, so a stray scroll or arrow key silently
+              increments someone's phone number by one;
+            * return "" from .value when the content is not a valid number,
+              meaning you cannot even read back what the user typed in order
+              to tell them what was wrong;
+            * hand the value to locale-aware parsing, which can introduce
+              grouping separators or exponent notation on long inputs.
+
+          type="tel" keeps the value as an opaque string, and on mobile it
+          still summons the telephone keypad - which is the only genuine
+          benefit people reach for type="number" to get. Because tel imposes
+          no format of its own, the `pattern` below is the real client-side
+          constraint, and validation.py restates it server-side.
+        -->
+        <input type="tel" id="phone" name="phone"
+               value="{{ values.get('phone', '') }}"
+               required
+               minlength="7"
+               maxlength="20"
+               pattern="\+?[0-9\s\-()]{7,20}"
+               title="Enter 7 to 20 characters using digits, spaces, hyphens or brackets, optionally starting with +."
+               autocomplete="tel"
+               inputmode="tel"
+               aria-describedby="{{ described_by('phone') }}"
+               {% if errors.get('phone') %}aria-invalid="true"{% endif %}>
+        {{ error_for('phone') }}
+      </div>
+
+      <div class="step-nav">
+        <button type="button" class="next" data-goto="2">Continue to step 2</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 2 ================= -->
+    <section class="step" data-step="2" aria-labelledby="step2-heading">
+      <h2 id="step2-heading">Step 2 of 3: Account security</h2>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <p class="hint" id="password-hint">
+          At least {{ limits.password_min }} characters. Longer is better than complicated.
+        </p>
+        <!-- autocomplete="new-password" tells the password manager to OFFER
+             a generated password rather than autofill the existing one. -->
+        <input type="password" id="password" name="password"
+               required
+               minlength="{{ limits.password_min }}"
+               maxlength="{{ limits.password_max }}"
+               autocomplete="new-password"
+               aria-describedby="{{ described_by('password') }}"
+               {% if errors.get('password') %}aria-invalid="true"{% endif %}>
+        {{ error_for('password') }}
+      </div>
+
+      <div class="field">
+        <label for="password_confirm">Confirm password</label>
+        <p class="hint" id="password_confirm-hint">Type the same password again.</p>
+        <input type="password" id="password_confirm" name="password_confirm"
+               required
+               minlength="{{ limits.password_min }}"
+               maxlength="{{ limits.password_max }}"
+               autocomplete="new-password"
+               aria-describedby="{{ described_by('password_confirm') }}"
+               {% if errors.get('password_confirm') %}aria-invalid="true"{% endif %}>
+        {{ error_for('password_confirm') }}
+      </div>
+
+      <div class="field">
+        <label for="age">Age</label>
+        <p class="hint" id="age-hint">You must be {{ limits.age_min }} or older.</p>
+        <!-- An age IS a quantity, so type="number" is correct here. -->
+        <input type="number" id="age" name="age"
+               value="{{ values.get('age', '') }}"
+               required
+               min="{{ limits.age_min }}"
+               max="{{ limits.age_max }}"
+               step="1"
+               inputmode="numeric"
+               autocomplete="off"
+               aria-describedby="{{ described_by('age') }}"
+               {% if errors.get('age') %}aria-invalid="true"{% endif %}>
+        {{ error_for('age') }}
+      </div>
+
+      <div class="field">
+        <label for="postcode">Postcode</label>
+        <p class="hint" id="postcode-hint">Used for tax and regional pricing only.</p>
+        <input type="text" id="postcode" name="postcode"
+               value="{{ values.get('postcode', '') }}"
+               required
+               minlength="3"
+               maxlength="12"
+               pattern="[A-Za-z0-9][A-Za-z0-9\s\-]{2,11}"
+               title="3 to 12 characters. Letters, numbers, spaces and hyphens."
+               autocomplete="postal-code"
+               aria-describedby="{{ described_by('postcode') }}"
+               {% if errors.get('postcode') %}aria-invalid="true"{% endif %}>
+        {{ error_for('postcode') }}
+      </div>
+
+      <div class="step-nav">
+        <button type="button" class="back" data-goto="1">Back to step 1</button>
+        <button type="button" class="next" data-goto="3">Continue to step 3</button>
+      </div>
+    </section>
+
+    <!-- ================= STEP 3 ================= -->
+    <section class="step" data-step="3" aria-labelledby="step3-heading">
+      <h2 id="step3-heading">Step 3 of 3: Preferences</h2>
+
+      <!--
+        RADIO GROUP. A group of related controls needs a group-level label,
+        and <legend> is the only element that does this natively: a screen
+        reader announces the legend before each option, so "Email" becomes
+        "Contact preference, Email, radio button 1 of 3". A bare <p> above
+        the group looks identical and conveys none of that.
+      -->
+      <fieldset class="field"
+                aria-describedby="{{ described_by('contact_pref', has_hint=true) }}"
+                {% if errors.get('contact_pref') %}aria-invalid="true"{% endif %}>
+        <legend>How should we contact you?</legend>
+        <p class="hint" id="contact_pref-hint">Choose one. You can change this later.</p>
+        {% for value, text in [('email','Email'), ('sms','Text message'), ('none','Do not contact me')] %}
+          <div class="choice">
+            <input type="radio" id="contact_{{ value }}" name="contact_pref" value="{{ value }}"
+                   required
+                   {% if values.get('contact_pref') == value %}checked{% endif %}>
+            <label for="contact_{{ value }}">{{ text }}</label>
+          </div>
+        {% endfor %}
+        {{ error_for('contact_pref') }}
+      </fieldset>
+
+      <!--
+        CHECKBOX GROUP. Same reasoning. Note that `required` on a checkbox
+        means "this specific box must be ticked", so it CANNOT express
+        "at least one of these" - the browser has no native way to say that.
+        The at-least-one rule is enforced in form.js for feedback and in
+        validation.py for real.
+      -->
+      <fieldset class="field"
+                aria-describedby="{{ described_by('interests', has_hint=true) }}"
+                {% if errors.get('interests') %}aria-invalid="true"{% endif %}>
+        <legend>What are you interested in?</legend>
+        <p class="hint" id="interests-hint">Choose at least one.</p>
+        {% set chosen = values.getlist('interests') if values.getlist is defined else [] %}
+        {% for value, text in [('security','Security'), ('frontend','Frontend'), ('backend','Backend'), ('devops','DevOps'), ('design','Design')] %}
+          <div class="choice">
+            <input type="checkbox" id="interest_{{ value }}" name="interests" value="{{ value }}"
+                   {% if value in chosen %}checked{% endif %}>
+            <label for="interest_{{ value }}">{{ text }}</label>
+          </div>
+        {% endfor %}
+        {{ error_for('interests') }}
+      </fieldset>
+
+      <div class="field">
+        <label for="bio">Short bio <span class="optional">(optional)</span></label>
+        <p class="hint" id="bio-hint">Up to {{ limits.bio_max }} characters.</p>
+        <textarea id="bio" name="bio" rows="4"
+                  maxlength="{{ limits.bio_max }}"
+                  aria-describedby="{{ described_by('bio') }}"
+                  {% if errors.get('bio') %}aria-invalid="true"{% endif %}>{{ values.get('bio', '') }}</textarea>
+        {{ error_for('bio') }}
+      </div>
+
+      <div class="field">
+        <label for="avatar">Profile picture <span class="optional">(optional)</span></label>
+        <!-- The size limit is STATED, not just enforced. Finding out after a
+             slow upload that the file was too big is a design failure. -->
+        <p class="hint" id="avatar-hint">
+          PNG, JPEG or WebP. Maximum {{ limits.upload_max_bytes // (1024*1024) }}&nbsp;MB.
+        </p>
+        <!-- accept= filters the OS file picker. It is a convenience, not a
+             control: "All files" is always available, and curl has no picker.
+             The real check is extension + MIME + byte length in validation.py. -->
+        <input type="file" id="avatar" name="avatar"
+               accept="image/png,image/jpeg,image/webp"
+               aria-describedby="{{ described_by('avatar') }}"
+               {% if errors.get('avatar') %}aria-invalid="true"{% endif %}>
+        {{ error_for('avatar') }}
+      </div>
+
+      <div class="field">
+        <div class="choice">
+          <input type="checkbox" id="terms" name="terms" value="accepted"
+                 required
+                 aria-describedby="{{ described_by('terms') }}"
+                 {% if values.get('terms') %}checked{% endif %}
+                 {% if errors.get('terms') %}aria-invalid="true"{% endif %}>
+          <label for="terms">I accept the terms of service</label>
+        </div>
+        <p class="hint" id="terms-hint">Required to create an account.</p>
+        {{ error_for('terms') }}
+      </div>
+
+      <div class="step-nav">
+        <button type="button" class="back" data-goto="2">Back to step 2</button>
+        <button type="submit">Create account</button>
+      </div>
+    </section>
+  </form>
+</main>
+
+<script>
+  // Set before form.js so the CSS that hides steps never flashes.
+  document.documentElement.classList.add('js');
+</script>
+<script src="{{ url_for('static', filename='form.js') }}"></script>
+{% if focus_field %}
+<script>
+  // Server-rendered focus: after a failed POST the browser has reloaded, so
+  // client state is gone. Move focus to the summary, which links to each
+  // field, and reveal the step containing the FIRST invalid control.
+  window.__focusField = {{ focus_field | tojson }};
+</script>
+{% endif %}
+</body>
+</html>
